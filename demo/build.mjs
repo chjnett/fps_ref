@@ -3,7 +3,7 @@
 import { build } from "esbuild"; import fs from "node:fs"; import path from "node:path";
 fs.mkdirSync("dist", { recursive: true });
 for (const [level, page, out] of [["subway", "subway.html", "index.html"], ["range", "index.html", "range.html"], ["exit", "exit.html", "exit.html"]]) {
-  const r = await build({ entryPoints: ["src/main.js"], bundle: true, minify: true, format: "iife", write: false, loader: { ".glb": "binary", ".webp": "binary" }, target: "es2022",
+  const r = await build({ entryPoints: ["src/main.js"], bundle: true, minify: true, format: "iife", write: false, loader: { ".glb": "binary", ".webp": "binary", ".bin": "binary" }, target: "es2022",
     alias: { level: path.resolve(`src/${level}.js`) } });
   const js = r.outputFiles[0].text.replaceAll("</script", "<\\/script");
   fs.writeFileSync("dist/" + out, fs.readFileSync("src/" + page, "utf8").replace("/*BUNDLE*/", () => js));

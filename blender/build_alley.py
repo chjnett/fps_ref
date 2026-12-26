@@ -110,11 +110,11 @@ def window(o, lit=None, bars=False, frame="alu", d=.14):
     if bars:                                                  # steel safety cage, as on every ground floor
         for z in (c + .02, (c + e) / 2, e - .02): tube([(a - .02, 0, z), (a - .02, .13, z), (b + .02, .13, z), (b + .02, 0, z)], .009, bars, 4)
         for x in np.arange(a + .03, b, .115): tube([(x, .13, c), (x, .13, e)], .007, bars, 4)
-def shell(w, h, depth, mat, left=True, right=True):           # sides, roof and parapet behind a facade
+def shell(w, h, depth, mat, left=True, right=True, sol=True):           # sides, roof and parapet behind a facade
     if left: poly([(0, 0, 0), (0, -depth, 0), (0, -depth, h), (0, 0, h)], (-1, 0, 0), mat)
     if right: poly([(w, 0, 0), (w, -depth, 0), (w, -depth, h), (w, 0, h)], (1, 0, 0), mat)
     poly([(0, 0, h - .5), (w, 0, h - .5), (w, -depth, h - .5), (0, -depth, h - .5)], (0, 0, 1), "conc"); box(-.03, w + .03, -.22, .05, h - .02, h + .07, "conc")
-    solid(0, w, -1.2, 0, 0, h)
+    if sol: solid(0, w, -1.2, 0, 0, h)
 def band(w, z): box(0, w, 0, .05, z - .09, z + .09, "conc", drop="-y")
 def gas(x, tops, w0=None):                                    # yellow gas riser with a meter per floor
     tube([(x, .07, .12), (x, .07, tops[-1])], .021, "yellow", 8)
@@ -148,6 +148,60 @@ def shopfront(a, b, inside, sign, sw, h=2.45, d=1.35, col="alu"):
     for z0, z1 in ((0, .09), (h - .42, h - .36), (h - .06, h)): box(a, b, -.11, -.05, z0, z1, col)
     poly([(a, -.08, .09), (b, -.08, .09), (b, -.08, h), (a, -.08, h)], (0, 1, 0), "glass")
     sh = sw * 230 / 1500; box(m - sw / 2 - .05, m + sw / 2 + .05, 0, .22, h + .18, h + .28 + sh, "dark", .01); pic((m, .226, h + .23 + sh / 2), sw, sh, sign)
+STORE = {}
+def store(w, h):
+    """convenience store you can walk into. u = x along the facade, v = depth behind it. Goods, door leaf and clerk are added by demo/src/store.js from STORE"""
+    U0, U1, V0, V1, H, top = 1.0, 7.72, .14, 6.2, 2.6, 2.45; a, b, d0, d1 = 3.3, 7.6, 4.43, 5.45; B = lambda u0, u1, v0, v1, z0, z1, m, bev=0, **k: box(u0, u1, -v1, -v0, z0, z1, m, bev, **k)
+    Q = lambda P, n, m: poly([(u, -v, z) for u, v, z in P], (n[0], -n[1], n[2]), m)
+    Q([(U0, V0, .012), (U1, V0, .012), (U1, V1, .012), (U0, V1, .012)], (0, 0, 1), "ftile"); Q([(a, 0, .012), (b, 0, .012), (b, V0, .012), (a, V0, .012)], (0, 0, 1), "ftile"); Q([(U0, V0, H), (U1, V0, H), (U1, V1, H), (U0, V1, H)], (0, 0, -1), "paint")
+    Q([(U0, V1, 0), (U1, V1, 0), (U1, V1, H), (U0, V1, H)], (0, -1, 0), "paint"); Q([(U0, V0, 0), (U0, V1, 0), (U0, V1, H), (U0, V0, H)], (1, 0, 0), "paint"); Q([(U1, V0, 0), (U1, V1, 0), (U1, V1, H), (U1, V0, H)], (-1, 0, 0), "paint")
+    for u0, u1, z0 in ((U0, a, 0), (b, U1, 0), (a, b, top)): Q([(u0, V0, z0), (u1, V0, z0), (u1, V0, H), (u0, V0, H)], (0, 1, 0), "paint")
+    for v in (1.1, 2.9, 4.6):
+        for u in (2.1, 4.4, 6.6): B(u - .62, u + .62, v - .055, v + .055, H - .05, H - .002, "lamp", drop="+z"); [B(u - .66, u + .66, v + s * .075 - .012, v + s * .075 + .012, H - .075, H, "white") for s in (-1, 1)]
+    # glass front with a sliding door in the second bay
+    for x in (3.3, d0 - .055, d1, 6.52, b - .055): box(x, x + .055, -.11, -.05, 0, top, "steel")
+    for x0, x1 in ((a, d0), (d1, b)):
+        for z0, z1 in ((0, .09), (top - .42, top - .36), (top - .06, top)): box(x0, x1, -.11, -.05, z0, z1, "steel")
+        poly([(x0, -.08, .09), (x1, -.08, .09), (x1, -.08, top), (x0, -.08, top)], (0, 1, 0), "glass")
+    box(d0, d1, -.16, -.04, 2.06, 2.20, "steel", .01); box(d0, d1, -.11, -.05, top - .06, top, "steel"); poly([(d0, -.08, 2.2), (d1, -.08, 2.2), (d1, -.08, top), (d0, -.08, top)], (0, 1, 0), "glass"); B(4.3, 5.6, .35, 1.15, .012, .02, "dark")
+    sh = 4.6 * 230 / 1500; m = (a + b) / 2; box(m - 2.35, m + 2.35, 0, .22, h_ + .18, h_ + .28 + sh, "dark", .01); pic((m, .226, h_ + .23 + sh / 2), 4.6, sh, "super")
+    L = []; shelf = lambda kind, u0, u1, v0, v1, z, gap, face: L.append([kind, u0, u1, v0, v1, round(z, 3), gap, face])
+    # open cooler along the back wall
+    c0, c1 = 1.15, 7.55; B(c0, c1, 5.42, 6.18, 0, .34, "white", .015, drop="-z"); B(c0, c1, 6.12, 6.18, .34, 2.05, "white"); B(c0, c1, 5.55, 6.18, 2.0, 2.28, "white", .015); B(c0, c1, 5.40, 5.43, .22, .42, "dark"); B(c0 + .05, c1 - .05, 5.62, 5.66, 1.975, 2.0, "lamp", drop="+z")
+    for u in np.linspace(c0, c1 - .04, 5): B(u, u + .04, 5.46, 6.18, .34, 2.0, "white")
+    for i in range(4):
+        z = .36 + i * .40; n = np.linspace(c0, c1 - .04, 5); B(c0, c1, 5.52 + (.05 if i else -.02), 6.12, z - .02, z, "white"); [shelf("cool" + str(i), round(x + .06, 3), round(y - .02, 3), 5.58 if i else 5.52, 6.10, z, .36, "v-") for x, y in zip(n, n[1:])]
+    solid(c0 - .15, c1 + .17, -V1, -5.42, 0, 2.3)
+    # double-sided shelf in the middle
+    B(5.63, 5.67, 2.0, 4.4, .02, 1.42, "white"); B(5.25, 6.05, 2.0, 4.4, .02, .13, "white", .01)
+    for v in (1.97, 4.40): B(5.25, 6.05, v, v + .03, .02, 1.42, "white", .008)
+    for i, z in enumerate((.14, .56, .98)):
+        if i: B(5.27, 6.03, 2.0, 4.4, z - .02, z, "white")
+        shelf("midl" + str(i), 5.28, 5.62, 2.02, 4.38, z, .38, "u-"); shelf("midr" + str(i), 5.68, 6.02, 2.02, 4.38, z, .38, "u+")
+    solid(5.25, 6.05, -4.43, -1.97, 0, 1.42)
+    # wall shelf
+    B(7.68, 7.71, 1.1, 5.2, .02, 2.0, "white"); B(7.30, 7.70, 1.1, 5.2, .02, .13, "white", .01)
+    for v in (1.07, 3.13, 5.2): B(7.32, 7.70, v, v + .03, .02, 2.0, "white", .008)
+    for i, z in enumerate((.14, .52, .90, 1.28, 1.66)):
+        if i: B(7.33, 7.70, 1.1, 5.2, z - .02, z, "white")
+        [shelf("wall" + str(i), 7.35, 7.67, v0, v1, z, .34, "u-") for v0, v1 in ((1.12, 3.11), (3.18, 5.18))]
+    solid(7.30, U1, -5.23, -1.07, 0, 2.0)
+    # counter, clerk's back shelf, register, microwave
+    B(2.55, 3.15, .75, 3.1, .02, .90, "white", .015); B(2.50, 3.20, .70, 3.15, .90, .94, "bronze", .01); B(3.15, 3.16, .78, 3.07, .30, .62, "gate"); B(U0, 2.55, 3.04, 3.1, .02, .90, "white")
+    B(2.62, 2.90, 1.98, 2.26, .94, .99, "dark", .01); B(2.74, 2.78, 2.10, 2.14, .99, 1.18, "dark"); B(2.86, 3.02, 2.42, 2.52, .94, 1.02, "dark", .01); B(U0 + .02, 1.42, .30, .80, .02, .95, "white", .01); B(U0 + .04, 1.40, .32, .78, .95, 1.24, "dark", .02)
+    B(U0, U0 + .03, .95, 2.95, .9, 2.1, "white")
+    for i, z in enumerate((.95, 1.33, 1.71)): B(U0, 1.30, .95, 2.95, z - .02, z, "white"); shelf("back" + str(i), 1.03, 1.29, .98, 2.92, z, .34, "u+")
+    solid(U0, 3.20, -3.15, -V0, 0, .94); solid(U0, 2.6, -3.15, -V0, 0, 2.0)
+    # ice cream chest
+    B(1.1, 2.9, 3.75, 4.5, .02, .50, "white", .01)
+    for q in ((1.1, 2.9, 3.75, 3.81), (1.1, 2.9, 4.44, 4.5), (1.1, 1.16, 3.81, 4.44), (2.84, 2.9, 3.81, 4.44)): B(*q, .50, .86, "white", .01)
+    B(1.98, 2.02, 3.81, 4.44, .5, .84, "alu"); shelf("ice", 1.18, 1.96, 3.83, 4.42, .505, .3, "z+"); shelf("ice", 2.04, 2.82, 3.83, 4.42, .505, .3, "z+"); solid(1.0, 2.9, -4.5, -3.75, 0, .9)
+    # window table with stools
+    B(5.95, 7.55, .19, .56, .93, .97, "wood", .008); [tube([(u, -.37, .02), (u, -.37, .93)], .02, "steel") for u in (6.1, 7.4)]; solid(5.95, U1, -.56, -V0, 0, .97)
+    for u in (6.4, 7.05): turn(u, -.84, [(.16, .02), (.16, .035), (.022, .05), (.022, .60), (.15, .62), (.16, .65), (.15, .67)], "dark"); solid(u - .15, u + .15, -.99, -.69, 0, .67)
+    # what you bump into
+    solid(0, d0, -V0, 0, 0, h); solid(d1, w, -V0, 0, 0, h); solid(d0, d1, -V0, 0, 2.06, h); solid(0, U0, -V1 - .2, 0, 0, h); solid(U1, w, -V1 - .2, 0, 0, h); solid(0, w, -V1 - .3, -V1, 0, h); solid(U0, U1, -V1, -V0, H, h)
+    STORE.update(x=XW, y=22.6, u0=U0, u1=U1, v0=V0, v1=V1, h=H, door=[d0, d1, 2.06], counter=[2.50, 3.20, .70, 3.15, .94], shelves=L)
 def blade(x, z, cell, w=.50, h=1.875):                        # sign that sticks out over the alley, lit on both sides
     box(x - .09, x + .09, .16, .22 + w, z - .03, z + h + .03, "dark"); [pic((x + s * .094, .19 + w / 2, z + h / 2), w - .02, h, cell, n=(s, 0, 0)) for s in (-1, 1)]; [tube([(x, 0, z + q), (x, .18, z + q)], .02, "dark", 6) for q in (.25, h - .25)]
 def crates(x, y, n, rot=0):
@@ -249,9 +303,9 @@ with at(-17.2, YN, 0, 180):                                   # N3 brick villa w
 # ================================================================ after the bend
 with at(XW, 22.6, 0, -90):                                    # W1 corner store: the light at the end of the first stretch
     w, h = 8.0, 6.6; o = [(3.3, 7.6, 0, 2.45, .12), (.5, 2.0, 1.0, 2.2)] + [(x, x + 1.5, 3.95, 5.25) for x in (.6, 3.2, 5.8)]
-    wall(w, 0, h, o, "stucco"); shell(w, h, 1.6, "stucco"); shopfront(3.3, 7.6, "in_super", "super", 4.6); window(o[1], "w2", "steel"); [window(q, L_) for q, L_ in zip(o[2:], (None, "w1", None))]; band(w, 3.35)
+    wall(w, 0, h, o, "stucco"); shell(w, h, 1.6, "stucco", sol=False); h_ = 2.45; store(w, h); window(o[1], "w2", "steel"); [window(q, L_) for q, L_ in zip(o[2:], (None, "w1", None))]; band(w, 3.35)
     P = corners((5.45, .60, 2.46), (0, .35, 1), 4.6, 1.1, (0, -1, .35)); bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in P]); add(bm, "print", cell="awn_g"); ac(2.55, 3.2, True); drainpipe(.15, h); decal((1.5, 0, .35), 3, .9, "grime"); decal((1.6, 0, .75), 2.2, .5, "nosm")
-    table(6.4, 1.30); ph("chair", 5.75, 1.15, 0, 80); ph("chair", 6.95, 1.45, 0, 265); ph("chair", 6.5, .62, 0, 178); box(3.45, 4.45, .10, .72, .06, .86, "white", .03, 2, s=True); box(3.42, 4.48, .08, .74, .86, .92, "alu", .01); pic((3.95, .725, .48), .9, .60, "crate", "print"); crates(2.95, .32, 5, -4); jar(.4, .32, .9); planter(1.2, .24, .7)
+    table(6.75, 1.30); ph("chair", 6.12, 1.15, 0, 80); ph("chair", 7.3, 1.45, 0, 265); ph("chair", 6.85, .62, 0, 178); box(3.45, 4.45, .10, .72, .06, .86, "white", .03, 2, s=True); box(3.42, 4.48, .08, .74, .86, .92, "alu", .01); pic((3.95, .725, .48), .9, .60, "crate", "print"); crates(2.95, .32, 5, -4); jar(.4, .32, .9); planter(1.2, .24, .7)
 with at(XW, END, 0, -90):                                     # W2 long villa beside the stair
     w, h = 13.9, 10.6; o = [(9.0, 10.5, 0, 2.4, .75), (11.3, 12.8, 1.0, 2.2), (7.0, 8.3, 1.0, 2.2)] + [(x, x + 1.4, F1 + .95 + f * 2.9, F1 + 2.3 + f * 2.9) for f in (0, 1) for x in (1.0, 3.4, 6.2, 9.05, 11.4)]
     wall(w, 0, h, o, "brick2"); shell(w, h, 1.6, "brick2"); entry(9.0, "v2", "no11"); window(o[1], None, "steel"); window(o[2], "w5", "steel"); [window(q, L_) for q, L_ in zip(o[3:], ("w1", None, None, "w4", None, None, "w2", None, None, "w6"))]; band(w, F1 + .1); band(w, F1 + 3.0); gas(8.55, (2.75, 5.6, 8.4)); ac(12.1, 3.3); ac(7.0, 3.3, True); ac(4.1, 6.2); drainpipe(13.7, h); decal((10.5, 0, .35), 6.5, .9, "grime"); ph("util", 11.0, .26, 0, 180); solid(10.5, 11.5, 0, .5, 0, 1.1); pic((13.2, .012, 1.6), .42, .30, "nopark", "print")
@@ -335,7 +389,7 @@ for a, b, s, r in WIRES:
     c = rings([a.lerp(b, t) - Vector((0, 0, 4 * s * t * (1 - t))) for t in np.linspace(0, 1, 13)], r, 4, False); t_ = bpy.data.meshes.new("t"); c.to_mesh(t_); c.free(); bm.from_mesh(t_); bpy.data.meshes.remove(t_)
 mc, nt, o_ = new_mat("cable"); e = nt.nodes.new("ShaderNodeBsdfDiffuse"); nt.links.new(e.outputs[0], o_.inputs[0]); me3 = bpy.data.meshes.new("Cables"); bm.to_mesh(me3); bm.free(); cab = bpy.data.objects.new("Cables", me3); me3.materials.append(mc); sc.collection.objects.link(cab); cab.hide_render = True
 for o in (ob, props, decs, cab): o.data.calc_loop_triangles(); print("DONE", o.name, "tris", len(o.data.loop_triangles), flush=True)
-json.dump(dict(solids=SOLID, atlas=AT["signs"], xw=XW, xe=XE, ys=YS, yn=YN, xr=XR, yt=YT, end=END, zt=ZT, tr=TR, nst=NST, props=len(PH), street=[-5.2, 4.6, 11, 13, 22.7]), open(ROOT + "/demo/src/alley_data.json", "w"))
+json.dump(dict(store=STORE, solids=SOLID, atlas=AT["signs"], xw=XW, xe=XE, ys=YS, yn=YN, xr=XR, yt=YT, end=END, zt=ZT, tr=TR, nst=NST, props=len(PH), street=[-5.2, 4.6, 11, 13, 22.7]), open(ROOT + "/demo/src/alley_data.json", "w"))
 
 # ================================================================ light bake
 if BAKE:

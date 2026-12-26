@@ -48,3 +48,16 @@ window.edge = {
   doorway() { const d = __demo, L = d.level, p = d.player; Route.ride(1); for (const e of [...L.enemies]) { e.obj.removeFromParent(); e.gone = e.dead = true; } edge.put(3); const s = L.stn.side; p.pos.x = s * 1.05; for (let i = 0; i < 60 * 20; i++) Route.tick(); const held = L.trip.phase; p.pos.x = 0; let t = 0; while (L.trip.phase !== "cruise" && t < 40) { t += 1 / 60; Route.tick(); } return { held, then: L.trip.phase, t: Math.round(t) }; },
   death() { const d = __demo, L = d.level, p = d.player; Route.ride(2); edge.put(6); edge.board(6); Route.go(0, -12, -3.42); d.damage(500, null); for (let i = 0; i < 60; i++) d.step(1 / 60); const o = { dead: p.dead, y: +d.cam.position.y.toFixed(2) }; L.restart(); d.setPlaying(true); for (let i = 0; i < 30; i++) Route.tick(); return Object.assign(o, { out: p.out, pos: p.pos.toArray().map((v) => +v.toFixed(1)).join(), phase: L.trip.phase, fog: L.S.group.parent.visible }); },
 };
+/** the wide street: walk to every corner of it, with villains behind; then see whether they really cross the road */
+window.town = {
+  walk() {
+    const d = __demo, L = d.level, o = {}; Route.ride(1); for (const e of [...L.enemies]) { e.obj.removeFromParent(); e.gone = e.dead = true; } edge.put(6); edge.board(6); o.nodes = L.nav.nodes.length; o.lone = L.nav.nodes.filter((n) => !n.to.length).length;
+    for (const [k, x, y] of [["exit", 0, 6], ["far", 20.6, 9.6], ["farN", 20.6, -24], ["roadN", 12, -25], ["nearN", 1, -24], ["nearS", 1, 24], ["roadS", 12, 30], ["farS", 21, 29], ["back", 0, 6]]) o[k] = Route.go(x, y, x > 4.8 && x < 18.8 ? -.15 : 0);
+    return o;
+  },
+  chase() {
+    const d = __demo, L = d.level, p = d.player, o = {}; Route.ride(2); edge.put(6); edge.board(6); o.over = Route.go(20.6, 9.6, 0); d.keys.clear(); let t = 0, first = 0, ms = 0, worst = 0;
+    while (t < 25) { t += 1 / 60; const a = performance.now(); Route.tick(); const c = performance.now() - a; ms += c; worst = Math.max(worst, c); if (!first && L.enemies.some((e) => !e.dead && L.plan(e.pos, {}).x > 15 && e.out)) first = +t.toFixed(1); }
+    o.firstAcross = first; o.where = L.enemies.filter((e) => !e.dead).map((e) => { const q = L.plan(e.pos, {}); return `${e.kind} ${q.x.toFixed(1)},${q.y.toFixed(1)}`; }); o.stepMs = +(ms / 1500).toFixed(2); o.worstMs = +worst.toFixed(1); return o;
+  },
+};

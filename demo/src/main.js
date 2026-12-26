@@ -59,8 +59,9 @@ function resize() {
 addEventListener("resize", resize); resize();
 
 /* ---------- state ---------- */
-const player = { pos: new V3(0, 1.62, 1.2), vel: new V3(), yaw: 0, pitch: 0, bob: 0, hp: 100, dead: false, crouch: 0, wantCrouch: false, deadT: 0 };
-const st = { chamber: 1, mag: GUN.mag, reserve: GUN.reserve, busy: null, nextShot: 0, ads: 0, wantAds: false, heat: 0, slow: false, inspect: 0, wantInspect: false, time: 0, shots: 0, hits: 0 };
+const player = { pos: new V3(0, 1.62, 1.2), vel: new V3(), yaw: 0, pitch: 0, bob: 0, hp: 100, dead: false, crouch: 0, wantCrouch: false, run: 0, deadT: 0 };
+const RUN = 1.6;                                                // sprint speed as a multiple of walking speed
+const st = { chamber: 1, mag: GUN.mag, reserve: GUN.reserve, busy: null, nextShot: 0, ads: 0, wantAds: false, heat: 0, slow: false, away: false, holster: 0, inspect: 0, wantInspect: false, time: 0, shots: 0, hits: 0 };
 const keys = new Set();
 const kickPos = new Spring3(210, 17), kickRot = new Spring3(230, 15), viewPunch = new Spring3(260, 22), jolt = new Spring3(260, 18), sway = new Spring3(120, 16);
 const climb = { p: 0, y: 0 };                                  // recoverable part of view recoil
@@ -77,8 +78,14 @@ function play(name, fade = 0) {
   current = a; return a;
 }
 
+/** put the gun away or take it out; st.holster runs from 0 (in the hands) to 1 (out of sight) */
+function holster(v = !st.away) {
+  if (player.dead || st.busy || v === st.away) return; st.away = v; st.wantInspect = false; if (v) { st.wantAds = st.trigger = false; st.autoAds = 0; } sfx.cloth();
+}
+
 function fire() {
   if (player.dead || range.over) return;
+  if (st.away) holster(false); if (st.holster > .12) return;      // a click with the gun away takes it out first
   if (st.busy || st.time < st.nextShot) return;
   if (!st.chamber) { st.nextShot = st.time + 0.2; sfx.dry(); return st.reserve > 0 ? reload() : 0; }
   st.wantInspect = false;
@@ -112,7 +119,7 @@ function fire() {
 }
 
 function reload() {
-  if (player.dead) return;
+  if (player.dead) return; if (st.away) return holster(false); if (st.holster > .12) return;
   if (st.busy || st.reserve <= 0 || st.mag === GUN.mag) return;
   st.wantInspect = false;
   const name = st.chamber ? "ReloadTac" : "ReloadEmpty";
@@ -229,17 +236,21 @@ function step(dt, rdt) {
   if (player.dead) { player.deadT += dt; keys.clear(); }
   /* movement */
   const f = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0), r = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
-  const wish = new V3(r, 0, -f); if (wish.lengthSq()) wish.normalize().multiplyScalar((range.speed || 2.6) * (1 - st.ads * .45) * (1 - player.crouch * .45)).applyAxisAngle(ax.set(0, 1, 0), player.yaw);
+  /* hold Shift to run: forwards only; aiming, firing or crouching goes back to a walk (in the developer fly mode Shift means "down") */
+  const run = f > 0 && (keys.has("ShiftLeft") || keys.has("ShiftRight")) && !player.wantCrouch && !st.wantAds && !(st.autoAds > 0) && !range.fast;
+  player.run += ((run ? 1 : 0) - player.run) * (1 - Math.exp(-9 * dt));
+  const wish = new V3(r, 0, -f); if (wish.lengthSq()) wish.normalize().multiplyScalar((range.speed || 2.6) * (1 - st.ads * .45) * (1 - player.crouch * .45) * (run ? RUN : 1)).applyAxisAngle(ax.set(0, 1, 0), player.yaw);
   player.vel.lerp(wish, 1 - Math.exp(-10 * dt)); range.move(player.pos, player.vel, dt);
   player.crouch += ((player.wantCrouch ? 1 : 0) - player.crouch) * (1 - Math.exp(-13 * dt));
-  const sp = player.vel.length() / 2.6; player.bob += dt * 9.5 * sp;
+  const sp = player.vel.length() / 2.6; player.bob += dt * 9.5 * sp * (1 - player.run * .25);
 
   /* recoil recovery: give back most of the climb, the rest is the player's job */
   if (st.time > st.nextShot + .02) { const g = 1 - Math.exp(-7 * dt), p = climb.p * g, y = climb.y * g; player.pitch -= p; player.yaw -= y; climb.p -= p; climb.y -= y; }
   st.heat = Math.max(0, st.heat - GUN.spread.decay * dt * (st.time > st.nextShot ? 1 : .25));
   if (st.trigger && GUN.auto) { st.autoAds = GUN.autoAds; if (st.time >= st.nextShot) fire(); }
-  st.autoAds = Math.max(0, (st.autoAds || 0) - dt); const tgt = (st.wantAds || st.autoAds > 0) && !st.busy && !player.dead ? 1 : 0;                                                         // firing raises the sights by itself
+  st.autoAds = Math.max(0, (st.autoAds || 0) - dt); const tgt = (st.wantAds || st.autoAds > 0) && !st.busy && !player.dead && st.holster < .3 ? 1 : 0;                                                         // firing raises the sights by itself
   st.ads += (tgt - st.ads) * (1 - Math.exp(-15 * dt));
+  st.holster = THREE.MathUtils.clamp(st.holster + (st.away ? dt : -dt) / .32, 0, 1);
   st.inspect += ((st.wantInspect && !st.busy ? 1 : 0) - st.inspect) * (1 - Math.exp(-6 * dt));
 
   for (const s of [kickPos, kickRot]) s.k = tune.stiff;
@@ -251,7 +262,7 @@ function step(dt, rdt) {
   const dk = player.dead ? Math.min(1, player.deadT / .7) ** 2 : 0, tr = range.sway || { x: 0, y: 0, r: 0 };
   cam.position.copy(player.pos); cam.position.y += bobY - player.crouch * .58 - dk * (1.25 - player.crouch * .58) + tr.y; cam.position.x += tr.x;
   cam.quaternion.setFromEuler(e.set(player.pitch + viewPunch.x.p * .25, player.yaw + viewPunch.y.p * .25, viewPunch.z.p * .25 + tr.r + dk * .9));
-  cam.fov = fit(75 - 20 * st.ads); cam.updateProjectionMatrix(); vmCam.fov = fit(38 - 8 * st.ads); vmCam.updateProjectionMatrix();
+  cam.fov = fit(75 - 20 * st.ads + 6 * player.run); cam.updateProjectionMatrix(); vmCam.fov = fit(38 - 8 * st.ads); vmCam.updateProjectionMatrix();
   vmCam.position.copy(cam.position); vmCam.quaternion.copy(cam.quaternion); rigLight.position.copy(cam.position); rigLight.quaternion.copy(cam.quaternion);
 
   /* viewmodel = base pose + ADS + inspect + sway + bob + recoil springs */
@@ -261,10 +272,10 @@ function step(dt, rdt) {
   gun.position.lerpVectors(HIP, adsPos, st.ads).lerp(INSPECT, ins);
   gun.position.x += bobX * .55 * free + kickPos.x.p * .1 + sway.y.p * .05 * free;
   gun.position.y += idle - Math.abs(Math.sin(player.bob)) * .006 * sp * free + kickPos.y.p * .07 * (1 - st.ads * .6) + jolt.y.p * .1;
-  gun.position.z += kickPos.z.p * .55 + jolt.z.p * .1; gun.position.y -= dk * .35;
+  gun.position.z += kickPos.z.p * .55 + jolt.z.p * .1; const hol = st.holster * st.holster * (3 - 2 * st.holster); gun.position.y -= dk * .35 + player.run * .03 + hol * .42; holder.visible = st.holster < 1;
   const t = st.time;
   gun.rotation.set(
-    kickRot.x.p * .62 * (1 - st.ads * .45) + sway.x.p * free + jolt.x.p * .5 + ins * (.12 + Math.sin(t * .7) * .28),
+    kickRot.x.p * .62 * (1 - st.ads * .45) + sway.x.p * free + jolt.x.p * .5 + ins * (.12 + Math.sin(t * .7) * .28) - hol * .9,
     .028 * (1 - st.ads) + kickRot.y.p * .5 + sway.y.p * free + ins * (1.15 + Math.sin(t * .55) * 1.35),
     kickRot.z.p * .3 + sway.z.p * free + ins * .12, "YXZ");
 
@@ -282,10 +293,10 @@ function step(dt, rdt) {
   range.update(dt); updateFx(dt); tp?.tick(dt);
 }
 function hud() {
-  const n = st.mag + st.chamber, b = $("#ammo b"); b.textContent = n; b.className = n <= 4 ? "low" : ""; $("#ammo span").textContent = "/ " + st.reserve;
+  const n = st.mag + st.chamber, b = $("#ammo b"); $("#ammo").style.opacity = st.away ? .35 : 1; b.textContent = n; b.className = n <= 4 ? "low" : ""; $("#ammo span").textContent = "/ " + st.reserve;
   const gap = 5 + ((tp?.on ? THREE.MathUtils.lerp(GUN.spread.hip, GUN.spread.ads, st.ads) : GUN.spread.hip) + st.heat) * tune.spread * 9 + player.vel.length() * 2, c = $("#cross").children;
   c[0].style.left = gap + "px"; c[1].style.left = -gap - 8 + "px"; c[2].style.top = gap + "px"; c[3].style.top = -gap - 8 + "px";
-  $("#cross").style.opacity = st.busy || (!tp?.on && (st.ads > .4 || st.inspect > .2)) ? 0 : .9; $("#slow").style.opacity = st.slow ? 1 : 0; range.hud?.();
+  $("#cross").style.opacity = st.busy || (!tp?.on && (st.ads > .4 || st.inspect > .2)) ? 0 : st.away ? .35 : .9; $("#slow").style.opacity = st.slow ? 1 : 0; range.hud?.();
 }
 function draw() {
   if (tp?.on) { tp.fresh(); renderer.clear(); renderer.render(world, tp.cam); return; }
@@ -310,14 +321,14 @@ addEventListener("mousemove", (ev) => {
   player.yaw -= ev.movementX * s; player.pitch = THREE.MathUtils.clamp(player.pitch - ev.movementY * s, -1.35, 1.35); look.x += ev.movementX; look.y += ev.movementY;
   if (ev.movementY > 0) climb.p = Math.max(0, climb.p - ev.movementY * s);       // manual compensation counts as recovery
 });
-canvas.addEventListener("mousedown", (ev) => { if (!playing) return; if (ev.button === 0) { st.trigger = true; st.autoAds = GUN.autoAds; fire(); } if (ev.button === 2) st.wantAds = true; });
+canvas.addEventListener("mousedown", (ev) => { if (!playing) return; if (ev.button === 0) { st.trigger = true; st.autoAds = GUN.autoAds; fire(); } if (ev.button === 2) { holster(false); st.wantAds = true; } });
 addEventListener("blur", () => { st.trigger = false; });
 addEventListener("mouseup", (ev) => { if (ev.button === 0) st.trigger = false; if (ev.button === 2) st.wantAds = false; });
 addEventListener("contextmenu", (ev) => ev.preventDefault());
 addEventListener("keydown", (ev) => {
   if (ev.code === "Tab") { ev.preventDefault(); if (!playing) return; form.hidden = !form.hidden; if (form.hidden) lock(); else document.exitPointerLock?.(); return; }
   if (!playing || ev.repeat) return; keys.add(ev.code);
-  if (ev.code === "KeyR") reload(); if (ev.code === "KeyF") st.slow = !st.slow; if (ev.code === "KeyQ") st.wantInspect = !st.wantInspect; if (ev.code === "KeyC") player.wantCrouch = !player.wantCrouch; if (ev.code === "KeyV") tp?.toggle();
+  if (ev.code === "KeyR") reload(); if (ev.code === "KeyF") st.slow = !st.slow; if (ev.code === "KeyB") holster(); if (ev.code === "KeyQ") { if (st.away) holster(false); else st.wantInspect = !st.wantInspect; } if (ev.code.startsWith("Shift")) player.wantCrouch = false; if (ev.code === "KeyC") player.wantCrouch = !player.wantCrouch; if (ev.code === "KeyV") tp?.toggle();
 });
 addEventListener("keyup", (ev) => keys.delete(ev.code)); addEventListener("blur", () => keys.clear());
 form.addEventListener("submit", (ev) => ev.preventDefault());
@@ -340,13 +351,13 @@ new GLTFLoader().parse(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byt
   mixer = new THREE.AnimationMixer(g.scene); for (const c of g.animations) clips[c.name] = mixer.clipAction(c);
   play("Idle");
   const stop = (label) => { playing = false; document.exitPointerLock?.(); start.hidden = false; start.querySelector("button").textContent = label; keys.clear(); };
-  const resetGun = () => { Object.assign(st, { chamber: 1, mag: GUN.mag, reserve: range?.reserve ?? GUN.reserve, busy: null, heat: 0, ads: 0, wantAds: false, autoAds: 0, trigger: false, shots: 0, hits: 0, time: st.time, slow: false }); Object.assign(player, { hp: 100, dead: false, crouch: 0, wantCrouch: false, yaw: 0, pitch: 0 }); climb.p = climb.y = 0; player.vel.set(0, 0, 0); node.Magazine.visible = node.Round.visible = true; play("Idle"); };
-  range = await buildLevel({ THREE, world, vm, renderer, cam, player, st, sfx, tracer, damage, viewPunch, softTex, flashTex, stop, resetGun, pistol: g.scene, addSmoke: (s) => pools.smoke.push(s), $ });
+  const resetGun = () => { Object.assign(st, { chamber: 1, mag: GUN.mag, reserve: range?.reserve ?? GUN.reserve, busy: null, heat: 0, ads: 0, wantAds: false, autoAds: 0, trigger: false, away: false, holster: 0, shots: 0, hits: 0, time: st.time, slow: false }); Object.assign(player, { hp: 100, dead: false, crouch: 0, wantCrouch: false, run: 0, yaw: 0, pitch: 0 }); climb.p = climb.y = 0; player.vel.set(0, 0, 0); node.Magazine.visible = node.Round.visible = true; play("Idle"); };
+  range = await buildLevel({ THREE, world, vm, renderer, cam, player, st, sfx, tracer, damage, viewPunch, softTex, flashTex, stop, resetGun, view: () => (tp?.on ? tp.cam : cam), pistol: g.scene, addSmoke: (s) => pools.smoke.push(s), $ });
   if (range.env) { world.environment = vm.environment = range.env; world.environmentIntensity = range.envWorld; vm.environmentIntensity = range.envGun; key.intensity = range.keyGun; rim.intensity = range.rimGun; }
   if (range.reserve) st.reserve = range.reserve;
   tp = await createThirdPerson({ world, renderer, cam, player, st, node, pistol: g.scene, range, kickRot });
   step(1 / 240, 1 / 240); hud(); draw();                          // pose the gun and camera before the first frame
   requestAnimationFrame(loop);
   // test hook: drives the sim deterministically for automated checks
-  window.__demo = { keys, sheet: null, st, tune, player, node, GUN, fire, reload, kickRot, gun, climb, pools, damage, level: range, world, cam, tp, get view() { if (tp.on) { tp.fresh(); return tp.cam; } return cam; }, renderer, setPlaying(v) { playing = v; start.hidden = v; if (v) range.onPlay?.(); }, run(sec) { paused = true; for (let t = 0; t < sec; t += 1 / 240) step(1 / 240, 1 / 240); hud(); draw(); }, resume() { paused = false; }, step(dt) { paused = true; for (let i = 0; i < 4; i++) step(dt / 4, dt / 4); }, ready: true };
+  window.__demo = { keys, sheet: null, st, tune, player, node, GUN, fire, reload, holster, kickRot, gun, climb, pools, damage, level: range, world, cam, tp, get view() { if (tp.on) { tp.fresh(); return tp.cam; } return cam; }, renderer, setPlaying(v) { playing = v; start.hidden = v; if (v) range.onPlay?.(); }, run(sec) { paused = true; for (let t = 0; t < sec; t += 1 / 240) step(1 / 240, 1 / 240); hud(); draw(); }, resume() { paused = false; }, step(dt) { paused = true; for (let i = 0; i < 4; i++) step(dt / 4, dt / 4); }, ready: true };
 }, (err) => { document.body.textContent = "모델을 불러오지 못했습니다: " + err.message; });

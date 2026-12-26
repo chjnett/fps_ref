@@ -10,7 +10,7 @@ const wrap = (a) => ((a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2
 /* ---------- tuning ---------- */
 const CAM = { side: .41, back: 1.45, up: .07, adsSide: .34, adsBack: .92, orbit: .85, skin: .14, wall: .34, aimAt: 8 };      // aimAt: distance where gun and crosshair lines meet; wall: the car's luggage racks hang this far in front of its side walls
 const CYCLE = { Run: 2.0269, Walk: 1.2009, Cr: .8706 }, SIDE_STEP = .75;        // metres per leg cycle, printed by build_player.py
-const LEGS = /^(pelvis|thigh|calf|foot|ball)/, BODY = ["spine_01", "spine_02", "spine_03", "neck_01", "head", "upperarm_l", "upperarm_r", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"];
+const LEGS = /^(pelvis|thigh|calf|foot|ball)/, BODY = ["spine_01", "spine_02", "spine_03", "neck_01", "head", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"];
 const TINT = { Hair: 0x3a3634, Suit: [2.5, 2.35, 2.0], Pants: [1.0, .95, .95], Shoes: 0xe8e6e0, Bag: [1.25, 1.2, 1.1] };
 
 export async function createThirdPerson({ world, renderer, cam, player, st, node, pistol, range, kickRot }) {
@@ -88,7 +88,7 @@ export async function createThirdPerson({ world, renderer, cam, player, st, node
     for (const n of BODY) b[n].quaternion.copy(q0[n]); mixer.update(0); for (const n of BODY) q0[n].copy(b[n].quaternion);      // the mixer skips unchanged values, so undo last frame's corrections first
 
     root.position.set(p.x, p.y - EYE, p.z); root.rotation.y = S.yaw + Math.PI; root.updateMatrixWorld(true);
-    if (range.floorAt) feet(dt, al); if (al > .02) aim(al, off);
+    if (range.floorAt) feet(dt, al); if (al > .02) aim(al, off); if (st.holster > 0 && al > .02) relax(al); gun.visible = st.holster < .55;
     /* the pistol copies its moving parts from the first-person one, which keeps animating off screen */
     for (const n of ["slide", "hammer", "trigger", "slidestop", "mag"]) { part[n].position.copy(node[n].position); part[n].quaternion.copy(node[n].quaternion); }
     part.Magazine.visible = node.Magazine.visible && !(st.busy && st.busy.t > .2 && st.busy.t < .64); part.Round.visible = part.Magazine.visible && node.Round.visible;
@@ -110,9 +110,21 @@ export async function createThirdPerson({ world, renderer, cam, player, st, node
     root.updateMatrixWorld(true);
   }
 
+  /** gun put away: both arms hang down and swing against the legs (in every gait clip the right foot is furthest forward at phase .46) */
+  function relax(al) {
+    const k = M.smoothstep(st.holster, 0, 1) * al, fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw), sw = Math.cos((S.phase + .04) * Math.PI * 2) * S.move * M.lerp(.32, .62, S.run);
+    for (const [s, o] of [["l", -1], ["r", 1]]) {
+      const lift = o * sw, bend = M.lerp(.22, 1.25, S.run * S.move) + Math.max(0, lift) * .5;
+      for (const [n, c, a] of [["upperarm_", "lowerarm_", lift], ["lowerarm_", "hand_", lift + bend]]) {
+        obj.updateMatrixWorld(true); const have = v1.setFromMatrixPosition(b[c + s].matrixWorld).sub(v2.setFromMatrixPosition(b[n + s].matrixWorld)).normalize(), side = o * (n === "upperarm_" ? .16 : .03);
+        const want = v3.set(fx * Math.sin(a) - fz * side, -Math.cos(a), fz * Math.sin(a) + fx * side).normalize(); turn(n + s, tq.identity().slerp(qa.setFromUnitVectors(have, want), k));
+      }
+    }
+  }
+
   /** twist and bend the spine towards the aim, then turn chest and arms until the barrel really points at the crosshair */
   function aim(al) {
-    const pitch = player.pitch, hold = (1 - S.reload) * al; right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+    const pitch = player.pitch, hold = (1 - S.reload) * al * (1 - st.holster); right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
     const h = facing("pelvis", pelvF, v1), tw = wrap(Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw)) - Math.atan2(h.x, h.z)) * al, bend = pitch * (pitch > 0 ? .42 : .5) * al + flinch.x.p * -.5 * al, bob = Math.sin(S.phase * Math.PI * 4) * .022 * S.move * al;
     for (const n of ["spine_01", "spine_02", "spine_03"]) { turnA(n, UP, tw / 3 + flinch.y.p * .12); turnA(n, right, bend / 3 + bob / 3); }
     aimDir.set(0, 0, -1).applyQuaternion(cam.quaternion); const target = v4.copy(view.position).addScaledVector(aimDir, CAM.aimAt + S.dist);

@@ -60,6 +60,10 @@ export const sfx = {
   doorOpen: S((t) => { for (const [d, f] of [[0, 880], [.22, 698]]) tone(t + d, .5, f, f, .13, "sine", .6); noise(t + .1, .35, "highpass", 3000, 1500, .7, .28, .4); noise(t + .3, .8, "bandpass", 900, 500, 1.4, .3, .4); click(t + 1.1, 500, .7, .09); }),
   doorClose: S((t) => { for (let i = 0; i < 4; i++) tone(t + i * .2, .13, 1175, 1175, .11, "square", .3); noise(t + .9, .9, "bandpass", 700, 1100, 1.4, .3, .4); click(t + 2.0, 380, .9, .12); noise(t + 2.05, .3, "highpass", 2500, 1200, .7, .22, .3); }),
   beep: S((t) => { tone(t, .09, 2093, 2093, .16, "sine", .3); tone(t + .11, .13, 2637, 2637, .16, "sine", .3); }), alarm: S((t) => { for (let i = 0; i < 4; i++) tone(t + i * .16, .11, 1480, 1400, .13, "square", .4); }),
+  // convenience store
+  bell: S((t) => [[0, 988], [.16, 784], [.32, 880], [.48, 1175]].forEach(([d, f]) => { tone(t + d, .45, f, f, .11, "triangle", .5); tone(t + d, .3, f * 2, f * 2, .03, "sine", .5); })), scan: S((t) => tone(t, .11, 1976, 1976, .16, "square", .15)), deny: S((t) => { for (const d of [0, .16]) tone(t + d, .12, 330, 320, .16, "square", .2); }),
+  paid: S((t) => { tone(t, .1, 1319, 1319, .14, "triangle", .2); tone(t + .1, .1, 1568, 1568, .14, "triangle", .2); tone(t + .2, .25, 2093, 2093, .14, "triangle", .3); for (let i = 0; i < 9; i++) noise(t + .6 + i * .07, .05, "bandpass", 2600, 2200, 3, .12, .1); }), slideDoor: S((t) => { noise(t, .55, "bandpass", 700, 1100, 1.2, .22, .3); click(t + .5, 500, .3, .06); }),
+  rustle: S((t) => { for (let i = 0; i < 4; i++) noise(t + i * .04 * R(.5), .05, "highpass", 3200 * R(.5), 2400, .8, .15, .1); }), gulp: S((t) => { click(t, 2600, .3); for (const d of [.2, .45, .68]) tone(t + d, .09, 230, 120, .3, "sine", .1); }), bite: S((t) => { for (const d of [0, .24, .46, .66]) noise(t + d, .07, "bandpass", 1900 * R(.3), 900, 1.4, .25, .05); }),
   door: S((t) => { noise(t, .7, "bandpass", 1300, 650, 1.5, .26, .3); click(t + .75, 600, .7, .08); }),
 };
 /* looping beds: the running train and the boss's cheap karaoke amp */

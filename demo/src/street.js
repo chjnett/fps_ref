@@ -7,7 +7,8 @@ const M = THREE.MathUtils, V3 = THREE.Vector3, LM_SCALE = 4;
 export const EYE = 1.62, RAD = .28, HALL = D.hall, STAIRS = D.stairs, FLOOR = D.stairs.z3, LANES = D.hall.lanes;
 const NOLM = new Set(["sign", "name", "lamp", "warm", "glass", "roof"]);
 
-export async function buildStreet({ renderer, softTex, sfx }) {
+/** makeTown (town.js) puts a real street around the exit and opens the road; without it the surroundings are painted and out of reach */
+export async function buildStreet({ renderer, softTex, sfx }, makeTown) {
   const g = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), "");
   const lm = new THREE.Texture(await createImageBitmap(new Blob([lmWebp], { type: "image/webp" })));
   lm.flipY = false; lm.colorSpace = THREE.SRGBColorSpace; lm.channel = 1; lm.needsUpdate = true;
@@ -42,6 +43,7 @@ export async function buildStreet({ renderer, softTex, sfx }) {
     if (!NOLM.has(k)) { m.lightMap = lm; m.lightMapIntensity = Math.PI * LM_SCALE; if (m.normalMap) m.normalScale.setScalar(k === "tactile" || k === "tactbar" ? 1.5 : 1); o.receiveShadow = ["ftile", "stone", "paver", "asphalt", "tactile", "tactbar"].includes(k); }
     o.material = mats[k] = m;
   });
+  const town = makeTown ? await makeTown({ mats, aniso, lmScale: LM_SCALE, lightmap: lm }) : null, B = [...D.street, Infinity]; if (town) { B.splice(0, 6, ...town.street); city.add(town.group); meshes.push(...town.meshes); }      // B: near wall, near kerb, far wall, both ends, far kerb
   /* ---------- night city around the playable patch: painted, never reached ---------- */
   const cv = (w, h, f) => { const c = document.createElement("canvas"); c.width = w; c.height = h; f(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
   let seed = 11; const rr = (a = 1, b = 0) => { seed = (seed * 16807) % 2147483647; return b + seed / 2147483647 * (a - b); };
@@ -58,7 +60,8 @@ export async function buildStreet({ renderer, softTex, sfx }) {
   const capT = new THREE.Mesh(new THREE.CircleGeometry(58, 48).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c1120, fog: false })); capT.position.y = 28.4; city.add(capT);
   // road and pavements keep going into the haze
   const far = (src, x0, x1, z0, z1, y, tile, dim) => { const m = src.clone(); m.lightMap = null; m.emissive = new THREE.Color(...dim); m.emissiveMap = m.map; m.color.setScalar(.2); const w = x1 - x0, l = z1 - z0, geo = new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), uv = geo.attributes.uv, p = geo.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + x0 + w / 2) / tile, (-(p.getZ(i) + z0 + l / 2)) / tile); const o = new THREE.Mesh(geo, m); o.position.set(x0 + w / 2, y, z0 + l / 2); city.add(o); };
-  const [gx0, curb, gx1, gy0, gy1] = D.street, dim = [.42, .34, .27];
+  const [gx0, curb, gx1, gy0, gy1] = D.street, dim = [.42, .34, .27]; if (town) { const m = new THREE.Mesh(new THREE.CircleGeometry(58, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0c0b0c })); m.position.y = -.34; city.add(m); m.visible = true; } else paint();
+  function paint() {
   for (const [a, b] of [[-58, -gy1], [-gy0, 58]]) { far(mats.paver, gx0, curb, a, b, 0, 1.2, dim); far(mats.asphalt, curb, gx1, a, b, -.15, 2, dim); }
   far(mats.asphalt, gx1, 19, -58, 58, -.151, 2, dim); far(mats.paver, 19, 58, -58, 58, 0, 1.2, dim); far(mats.paver, -58, gx0, -58, 58, -.01, 1.2, dim);
   // the rest of the street: painted fronts on plain boxes. All shop names are made up.
@@ -75,8 +78,9 @@ export async function buildStreet({ renderer, softTex, sfx }) {
   let z = 9.5; [[9, 3], [11, 4], [8, 2], [12, 5]].forEach(([w, f], i) => { house(-5.2, z, w, f, 1, i); z += w + (i === 0 ? 2.2 : 0); });
   z = -13; [[10, 4], [9, 3], [12, 5], [9, 2]].forEach(([w, f], i) => { z -= w; house(-5.2, z, w, f, 1, i + 4); });
   z = -50; [[12, 3], [10, 5], [13, 4], [9, 2], [11, 6], [12, 3], [10, 4], [13, 5], [10, 3]].forEach(([w, f], i) => { house(22, z, w, f, -1, i + 7); z += w; });
-  const halo = (x, y, z, s, c, o) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: c, opacity: o, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); h.position.set(x, y, z); h.scale.setScalar(s); city.add(h); };
-  halo(2.47, 6.45, 2.2, 2.6, 0xffb46a, .34); for (const [x, z] of [[18, -14], [18, 8], [18, 30], [18, -36], [4.2, -30], [4.2, 26]]) { halo(x, 6.4, z, 1.8, 0xffb46a, .55); const p = new THREE.Mesh(new THREE.CylinderGeometry(.05, .08, 6.4, 8), plain); p.position.set(x + (x > 10 ? .5 : 0), 3.2, z); city.add(p); }
+  }
+  function halo(x, y, z, s, c, o) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: c, opacity: o, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); h.position.set(x, y, z); h.scale.setScalar(s); city.add(h); }
+  halo(2.47, 6.45, 2.2, 2.6, 0xffb46a, .34); if (town) for (const [x, y, z] of town.lights) halo(x, z, -y, 2.2, 0xffb46a, .34); else for (const [x, z] of [[18, -14], [18, 8], [18, 30], [18, -36], [4.2, -30], [4.2, 26]]) { halo(x, 6.4, z, 1.8, 0xffb46a, .55); const p = new THREE.Mesh(new THREE.CylinderGeometry(.05, .08, 6.4, 8), new THREE.MeshBasicMaterial({ color: 0x0b0c10 })); p.position.set(x + (x > 10 ? .5 : 0), 3.2, z); city.add(p); }
 
 
   /* ---------- gates: glass flaps that swing away, a card beep, a red alarm for fare dodgers ---------- */
@@ -93,10 +97,10 @@ export async function buildStreet({ renderer, softTex, sfx }) {
   }
 
   /* ---------- heights and walls, straight from the Blender script ---------- */
-  const S = STAIRS, [X0, CURB, X1, Y0, Y1] = D.street;
-  const solids = [...D.solids, [-3, -S.w, S.ye, S.yt, -5, -.05], [S.w, 3, S.ye, S.yt, -5, -.05]];
+  const S = STAIRS, [X0, CURB, X1, Y0, Y1, CURB2] = B;
+  const solids = [...D.solids, [-3, -S.w, S.ye, S.yt, -5, -.05], [S.w, 3, S.ye, S.yt, -5, -.05], ...(town ? town.solids : [])];
   // the ground between street and hall: only stops sight and the camera
-  const slabs = [[-60, -S.w, -60, 20, HALL.c, -.02], [S.w, 60, -60, 20, HALL.c, -.02], [-S.w, S.w, S.yt, 20, HALL.c, -.02], [-S.w, S.w, S.ye, -4.4, -.32, -.02], [-S.w, S.w, HALL.yp, S.ye, HALL.c, -.02]];
+  const slabs = [[-60, -S.w, -60, 20, HALL.c, -.02], [S.w, 60, -60, 20, HALL.c, -.02], [-S.w, S.w, S.yt, 20, HALL.c, -.02], [-S.w, S.w, S.ye, -4.4, -.32, -.02], [-S.w, S.w, HALL.yp, S.ye, HALL.c, -.02], ...(town ? [[-60, 60, 20, 60, HALL.c, -.02]] : [])];
   const lerp = (y, ya, za, yb, zb) => za + (zb - za) * (ya - y) / (ya - yb);
   function height(x, y, feet) {
     if (feet < -.6 && y <= S.y3) return S.z3;
@@ -104,7 +108,7 @@ export async function buildStreet({ renderer, softTex, sfx }) {
       if (y > 3.30) return .15; if (y > S.yt) return S.top; if (Math.abs(x) > S.w + .02) return 0;
       if (y > S.y1) return lerp(y, S.yt, S.top, S.y1, S.z1); if (y > S.y2) return S.z1; return lerp(y, S.y2, S.z1, S.y3, S.z3);
     }
-    return x > CURB + .2 ? -.15 : 0;
+    return x > CURB + .2 && x < CURB2 - .2 ? -.15 : 0;
   }
   /** push a circle out of every wall that is as high as the person; q = {x, y} is changed */
   function collide(q, feet, list, r0 = RAD) {
@@ -121,13 +125,14 @@ export async function buildStreet({ renderer, softTex, sfx }) {
   /* ---------- reflections: once from the hall, once from the street ---------- */
   const env = {}; {
     const w = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer), shot = (x, y, z) => pm.fromScene(w, 0, .05, 60, { size: 256, position: new V3(x, y, z) }).texture; w.background = new THREE.Color(0x0a0d14); w.add(group); group.updateMatrixWorld(true);
-    w.environmentIntensity = .25; env.street = shot(0, 1.3, -5.2); w.environment = env.street; env.hall = shot(0, FLOOR + 1.5, -(HALL.gy + 3.5)); w.environment = null; w.remove(group);
+    w.environmentIntensity = .25; env.street = town ? shot(8, 2.2, -5) : shot(0, 1.3, -5.2); w.environment = env.street; env.hall = shot(0, FLOOR + 1.5, -(HALL.gy + 3.5)); w.environment = null; w.remove(group);
     for (const [k, m] of Object.entries(mats)) if (m.isMeshStandardMaterial) { m.envMap = k === "ftile" ? env.hall : env.street; m.envMapIntensity = k === "ftile" ? .55 : 1; }
+    if (town) for (const m of Object.values(town.mats)) if (m.isMeshStandardMaterial) m.envMap = env.street;
     flapM.envMap = env.hall;
   }
   let buzz = 0; const lampC = mats.lamp.color.clone();
   const flicker = (dt) => { if ((buzz -= dt) < -7) buzz = .12 + Math.random() * .25; mats.lamp.color.copy(lampC).multiplyScalar(buzz > 0 && Math.random() < .5 ? .7 : 1); };
-  return { group, city, meshes, mats, env, solids, slabs, metal, height, collide, tap, updateGates, flicker, setName, lanes, street: D.street };
+  return { group, city, meshes, mats, env, solids, slabs, metal, height, collide, tap, updateGates, flicker, setName, lanes, street: B, nodes: town ? town.nodes : [] };
 }
 /** where a ray enters a box [x0, x1, y0, y1, z0, z1], or Infinity */
 export function boxT(o, d, q) {

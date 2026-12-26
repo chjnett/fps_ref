@@ -8,8 +8,10 @@ import { loops } from "./audio.js";
 import { carMaterials, posterAtlas, POSTERS, lcd, tunnelTexture, boxTexture, noteTextures } from "./subway_tex.js";
 import { splitDoors, buildStation, HALF, V0, BRAKE, FAR } from "./station.js";
 import { buildStreet, boxT, FLOOR, HALL, STAIRS } from "./street.js";
+import { buildTown } from "./town.js";
 import { buildNav, OX } from "./nav.js";
 import { LM_SCALE } from "./lightmap.js";
+import { buildCrowd } from "./crowd.js";
 
 const EYE = 1.62, V3 = THREE.Vector3, M = THREE.MathUtils, rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.random() * a.length | 0];
 const L = 19.6, PITCH = 20.5, CARS = 3, DOORS = [-7.35, -2.45, 2.45, 7.35];
@@ -72,7 +74,7 @@ export async function buildLevel(G) {
   let tunnels0; const tunnels = [1, -1].map((side) => { const map = side > 0 ? tunnelTexture() : tunnels0.clone(); if (side > 0) tunnels0 = map; const m = new THREE.Mesh(new THREE.PlaneGeometry(110, 4), new THREE.MeshBasicMaterial({ map })); m.position.set(side * 2.5, 1.3, -20); m.rotation.y = -side * Math.PI / 2; root.add(m); return { m, side, map }; });
   const stn = buildStation({ root, leaves, carZ, CARS, DOORS, meshes, tunnels });
   /* ---------- outside: ticket hall, gates and street hang on the platform, so they turn and glide in with it ---------- */
-  const S0 = await buildStreet(G), nav = buildNav(S0, stn.dz, HALF); S0.group.rotation.y = -Math.PI / 2; S0.group.position.set(OX, -FLOOR, 0); stn.group.add(S0.group); S0.city.visible = false;
+  const S0 = await buildStreet(G, buildTown), nav = buildNav(S0, stn.dz, HALF); S0.group.rotation.y = -Math.PI / 2; S0.group.position.set(OX, -FLOOR, 0); stn.group.add(S0.group); S0.city.visible = false;
   world.fog = new THREE.FogExp2(new THREE.Color(0x1d1a1c), 0);   // density 0 in the train; always present so shaders never recompile
   const plan = (p, o = {}) => { o.x = stn.side * (p.z - stn.mid - stn.off); o.y = stn.side * p.x - OX; o.z = p.y + FLOOR; return o; };
   const ground = (q) => S0.height(q.x, q.y, q.z) - FLOOR, isOut = (p) => Math.abs(p.x) > 1.4, atStop = () => stn.group.visible && stn.off > -.02 && stn.off < .02;
@@ -291,6 +293,8 @@ export async function buildLevel(G) {
     }
   }
 
+  const crowd = await buildCrowd({ parse, env, world, stn, carZ, CARS, DOORS, crates, straps, enemies, player, doorsOpen }); people.push(...crowd.mats);      // ordinary passengers, never targets
+
   /* ---------- boss sound wave: runs down the car, passes over a crouching player ---------- */
   const ringG = new THREE.TorusGeometry(.62, .018, 8, 48);
   function wave(b) {
@@ -344,13 +348,14 @@ export async function buildLevel(G) {
   function win() { over = true; trip.t = 0; trip.wait = 1; loops.amp(false); for (const e of enemies) if (!e.dead) { e.hp = 0; e.die(new V3(0, 0, -1)); } say("막차가 조용해졌습니다.", 3); }
   /* ---------- the timetable: cruise -> arrive -> open -> close -> depart -> cruise ---------- */
   function arrive() {
-    const n = trip.i, side = n % 2 ? -1 : 1; trip.phase = "arrive"; trip.t = 0; trip.sent = 0; trip.braked = false; trip.queue = []; stn.show(side, [...STOPS[n], STOPS[n - 1]?.[0], STOPS[n + 1]?.[0]]); S0.setName(...STOPS[n], ...NEAR[n]); S0.city.visible = false;
+    const n = trip.i, side = n % 2 ? -1 : 1; trip.phase = "arrive"; trip.t = 0; trip.sent = 0; trip.braked = false; trip.queue = []; stn.show(side, [...STOPS[n], STOPS[n - 1]?.[0], STOPS[n + 1]?.[0]]); S0.setName(...STOPS[n], ...NEAR[n]); S0.city.visible = false; if (over) crowd.arrive([], true);
     announce(`이번 역은 ${STOPS[n][0]}, ${STOPS[n][0]}역입니다. 내리실 문은 ${side > 0 ? "오른쪽" : "왼쪽"}입니다.`); if (over) return;
     const doors = [], c = carOf(player.pos.z); for (const d of DOORS) { const z = carZ(c) - d, q = Math.abs(z - player.pos.z); if (q > 3.2) doors.push({ z, q: Math.abs(q - 6) + rnd(0, 2.5) }); } doors.sort((x, y) => x.q - y.q);
     const load = {}; let k = 0; for (const [at, list] of STAGES[n].groups) for (const kind of list) { const D = doors[k++ % Math.min(doors.length, 4)]; load[D.z] = (load[D.z] ?? -1) + 1; const e = new Enemy(kind, 0, 0).queue(side, D.z, load[D.z]); enemies.push(e); trip.queue.push({ at, e }); }
+    crowd.arrive(trip.queue.map((q) => q.e.door));
   }
   function openDoors() {
-    trip.phase = "open"; trip.t = 0; stn.place(0); speed = 0; sfx.doorOpen(); if (over) { announce("종착역 한빛, 한빛역입니다. 내려서 개찰구를 지나 2번 출구로 나가 주십시오."); return; }
+    trip.phase = "open"; trip.t = 0; stn.place(0); speed = 0; sfx.doorOpen(); crowd.open(over ? [] : trip.queue.map((q) => q.e.door), over); if (over) { announce("종착역 한빛, 한빛역입니다. 내려서 개찰구를 지나 2번 출구로 나가 주십시오."); return; }
     const S = STAGES[trip.i]; stage = trip.i + 1; if (stage > 1) player.hp = Math.min(100, player.hp + 55); sfx.stage(); say(S.say, 6); stageT = 3.2; $("#stage b").textContent = `${stage}단계 · ${S.stop[0]}역`; $("#stage span").textContent = S.name;
   }
   function travel(dt) {
@@ -377,6 +382,7 @@ export async function buildLevel(G) {
   function halfWidth(z) { const l = Math.abs(z - carZ(carOf(z))); return l > L / 2 - .12 ? .40 : DOORS.some((d) => Math.abs(l - Math.abs(d)) < .5) ? 1.12 : .66; }
   const tP = {}, mP = {};
   function move(p, v, dt) {
+    if (!player.out) crowd.push(p, dt);
     if (player.out) {
       const s = stn.side, q = plan(p, mP); q.z -= EYE; q.x += s * v.z * dt; q.y += s * v.x * dt; S0.collide(q, q.z, nav.walls); if (S0.tap(q.x, q.y, true) && !player.tapped) { player.tapped = true; say(q.y < HALL.gy ? "카드를 찍었습니다. 2번 출구로 나가세요." : "다시 들어갑니다.", 2.4); } else if (Math.abs(q.y - HALL.gy) > 2.5) player.tapped = false;
       const y = S0.height(q.x, q.y, q.z) - FLOOR + EYE; p.set(s * (q.y + OX), p.y + (y - p.y) * (1 - Math.exp(-16 * dt)), stn.mid + stn.off + s * q.x); if (p.x * s < 1.28) { player.out = false; p.y = EYE; trip.t = Math.min(trip.t, DWELL - 2.5); say("열차에 다시 탔습니다.", 2); } return;
@@ -444,17 +450,18 @@ export async function buildLevel(G) {
 
   const level = {
     combat: true, env, envWorld: .62, envGun: .95, keyGun: 1.7, rimGun: 1.5, reserve: 80, speed: 2.9, sway, enemies, notes, solids, spawn, blocked, mats, sun, crates, Enemy, raycast, move, ambient, get over() { return cleared; }, get bossDown() { return over; }, trip, nav, plan, S: S0, camRay, floorAt, doorsOpen, stn, pickups, arrive, get wave() { return trip.i; }, set wave(v) { trip.phase = "off"; }, get grade() { return grade; }, get stage() { return stage; },
+    crowd, onShot() { crowd.shot(); },
     onPlay() { loops.train(true, speed); if (!started) { started = true; $("#start h1").textContent = "막차 빌런"; announce("이번 열차는 오늘의 마지막 열차입니다."); } },
     onPause() { if (cleared || player.dead) return; loops.stop(); $("#start h1").textContent = "일시정지"; $("#start p").textContent = "버튼을 누르면 이어집니다."; },
     onDeath() { loops.amp(false); setTimeout(() => player.dead && result("막차를 놓쳤습니다", stats(), "다시 도전"), 1500); },
     restart() {
       for (const e of enemies) { e.obj.removeFromParent(); e.amp?.removeFromParent(); } for (const p of pickups) p.g.removeFromParent(); for (const r of rings) r.m.removeFromParent(); for (const n of notes) n.m.removeFromParent(); enemies.length = pickups.length = rings.length = notes.length = 0;
-      heads = kills = clock = powerT = 0; Object.assign(trip, { phase: "cruise", t: 0, i: 0, wait: 4, sent: 0, queue: [] }); stn.hide(); stn.doors(0); over = started = cleared = player.out = player.tapped = false; navT = 0; speed = power = 1; grade = 100; tense = rattle.k = dryT = stageT = 0; stage = 1; player.pos.set(0, 1.62, 8.6); G.resetGun();
+      heads = kills = clock = powerT = 0; Object.assign(trip, { phase: "cruise", t: 0, i: 0, wait: 4, sent: 0, queue: [] }); stn.hide(); stn.doors(0); over = started = cleared = player.out = player.tapped = false; navT = 0; speed = power = 1; grade = 100; tense = rattle.k = dryT = stageT = 0; stage = 1; player.pos.set(0, 1.62, 8.6); crowd.reset(); G.resetGun();
     },
     update(dt) {
       travel(dt); ambient(dt); if (!over) clock += dt;
       if (player.out && !player.dead) { const q = plan(player.pos, tP), up = q.z - EYE > -.4 && q.y > 4.1; if (up && over && !cleared) { cleared = true; result("막차 빌런 소탕 완료", `${STOPS[trip.i][0]}역 2번 출구로 무사히 나왔습니다. ${stats()}`, "다시 하기"); } else if (up && !player.up) say(enemies.some((e) => !e.dead) ? `${STOPS[trip.i][0]}역 밖으로 나왔습니다. 아직 쫓아오고 있습니다!` : `${STOPS[trip.i][0]}역 밖으로 나왔습니다. 열차로 돌아가면 다시 출발합니다.`, 5); player.up = up; } loops.train(true, speed * (1 - .45 * tense));
-      for (const e of [...enemies]) e.update(dt); for (let i = enemies.length; i--;) if (enemies[i].gone) enemies.splice(i, 1);
+      crowd.update(dt); for (const e of [...enemies]) e.update(dt); for (let i = enemies.length; i--;) if (enemies[i].gone) enemies.splice(i, 1);
       updateRings(dt); updateNotes(dt); eFlashT -= dt; eFlash.intensity = eFlashT > 0 ? 9 : 0; warnT -= dt; stageT -= dt; if ((sub -= dt) < 0) $("#say").style.opacity = 0;
       if (st.time - (player.lastHit ?? -99) > 6 && player.hp < 50 && !player.dead) player.hp = Math.min(50, player.hp + 4 * dt);
       for (let i = pickups.length; i--;) { const p = pickups[i]; p.m.rotation.y += dt * 2; if (Math.hypot(p.g.position.x - player.pos.x, p.g.position.z - player.pos.z) > .95 || Math.abs(p.g.position.y - player.pos.y + EYE) > 1) continue; if (p.kind === "ammo") { st.reserve += 20; say("탄약 +20", 1.4); } else if (player.hp < 100) { player.hp = Math.min(100, player.hp + 30); say("피로회복제 +30", 1.4); } else continue; sfx.pickup(); p.g.removeFromParent(); pickups.splice(i, 1); }

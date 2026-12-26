@@ -2,9 +2,10 @@
 import * as THREE from "three";
 import { loops } from "./audio.js";
 import { buildStreet, boxT, EYE, FLOOR, HALL, STAIRS } from "./street.js";
+import { buildTown } from "./town.js";
 
 export async function buildLevel(G) {
-  const { world, renderer, player, cam, $ } = G, S = await buildStreet(G); world.add(S.group); S.group.updateMatrixWorld(true);
+  const { world, renderer, player, cam, $ } = G, S = await buildStreet(G, buildTown); world.add(S.group); S.group.updateMatrixWorld(true);
   world.background = new THREE.Color(0x0a0d14); world.fog = new THREE.FogExp2(new THREE.Color(0x1d1a1c), .016); renderer.toneMappingExposure = 1.1;
   const solids = [...S.solids, [-HALL.op, HALL.op, HALL.yp - .3, HALL.yp + .15, FLOOR, HALL.c]];      // no platform on this page: the way to the trains is a wall
   const back = new THREE.Mesh(new THREE.PlaneGeometry(HALL.op * 2, 2.6), new THREE.MeshBasicMaterial({ color: 0x0b0d10 })); back.position.set(0, FLOOR + 1.3, -HALL.yp); back.rotation.y = Math.PI; world.add(back); back.updateMatrixWorld();
