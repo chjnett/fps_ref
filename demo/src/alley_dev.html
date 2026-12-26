@@ -1,0 +1,8 @@
+<style>
+  #dev { position:fixed; right:16px; top:16px; width:264px; max-height:calc(100vh - 170px); overflow:auto; padding:12px 14px; background:rgba(14,17,18,.88); border-radius:8px; font-size:13px; color:#dfe5e1; z-index:5 }
+  #dev h2 { font-size:13px; font-weight:600; color:#8fd0c0; margin:10px 0 4px } #dev h2:first-child { margin-top:0 }
+  #dev pre { font:12px/1.5 ui-monospace,Menlo,monospace; white-space:pre-wrap; color:#b9c4bf } #dev label { display:flex; gap:8px; align-items:center; padding:2px 0; cursor:pointer } #dev kbd { margin-left:auto; font:11px ui-monospace,Menlo,monospace; color:#8b9691 }
+  #dev .row { display:flex; flex-wrap:wrap; gap:5px } #dev button { font:inherit; font-size:12px; color:#e8edea; background:#2a3331; border:0; border-radius:4px; padding:4px 8px; cursor:pointer } #dev button:hover { background:#394643 } #dev button:focus-visible { outline:2px solid #8fd0c0 }
+  #dev input[type=range] { width:100%; accent-color:#8fd0c0 }
+</style>
+<div id="dev" hidden><h2>지금 상태</h2><pre></pre><h2>보기</h2><div id="dev-t"></div><h2>순간이동</h2><div class="row" id="dev-p"></div><h2>밝기 <output></output></h2><input type="range" min=".4" max="3" step=".05" value="1.1" aria-label="밝기"><h2>도구</h2><div class="row" id="dev-b"></div></div>
