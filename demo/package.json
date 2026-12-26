@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build_alley.mjs",
+    "build": "node build.mjs && node build_alley.mjs",
     "dev": "node build_alley.mjs --dev 5190"
   },
   "dependencies": {
